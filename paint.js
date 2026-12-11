@@ -2,7 +2,7 @@
 class Painter{
   constructor(canvas){
     this.canvas=canvas;this.ctx=canvas.getContext('2d',{alpha:false});
-    this.sheets={};this.tiles=[];this.cells={};
+    this.sheets={};this.tiles=[];this.cells={};this.dots={};
     for(const name of ['friends1','mobs','darkmobs','floors','skins','tanks','jungle','creeps','boss0','boss1','boss2','boss3','boss4']){
       const im=this.sheets[name]=new Image();
       im.src=asset('assets/art/'+name+'.webp');
@@ -31,18 +31,43 @@ class Painter{
     this.cells[key]=box;
     return box;
   }
-  sprite(name,i,x,y,size,flip=1,opacity=1){
-    const im=this.cell(name,i,name==='mobs'?4:name.startsWith('boss')||name==='creeps'?3:2);
+  // A cell covered with one color. Used for the shadow of Losh and its illusions.
+  tinted(name,i,cols,tone){
+    const key=name+i+tone,src=this.cell(name,i,cols);
+    if(this.cells[key]||!src)return this.cells[key];
+    const box=this.cells[key]=document.createElement('canvas');
+    box.width=box.height=144;const c=box.getContext('2d');
+    c.drawImage(src,0,0);c.globalCompositeOperation='source-atop';c.fillStyle=tone;c.fillRect(0,0,144,144);
+    return box;
+  }
+  // Enemy bullets are drawn once per color and size, then stamped.
+  dot(color,r){
+    const key=color+r;let im=this.dots[key];
+    if(!im){
+      const half=Math.ceil(r*1.75)+1;
+      im=this.dots[key]=document.createElement('canvas');im.width=im.height=half*2;
+      const g=im.getContext('2d');
+      for(const [size,fill] of [[1.75,'#ff1c2857'],[1.25,'#300718'],[1,color],[.5,'#fff1bf']]){
+        g.beginPath();g.arc(half,half,r*size,0,TAU);g.fillStyle=fill;g.fill();
+      }
+    }
+    return im;
+  }
+  sprite(name,i,x,y,size,flip=1,opacity=1,tone=null){
+    const cols=name==='mobs'?4:name.startsWith('boss')||name==='creeps'?3:2;
+    const im=tone?this.tinted(name,i,cols,tone):this.cell(name,i,cols);
     if(!im)return;
     const c=this.ctx;
     c.save();c.translate(Math.round(x),Math.round(y));c.scale(flip,1);c.globalAlpha*=opacity;
     c.drawImage(im,-size/2,-size/2,size,size);c.restore();
   }
   friend(id,i,x,y,s,face=1){
-    if(!i){
-      if(id===2)this.sprite('tanks',0,x,y,94,face);
-      else if(id)this.sprite('skins',id-1,x,y,78,id===1?-face:face);
-      else this.sprite('friends1',0,x,y,s,face);
+    if(!i||i===7){
+      // Boss 7 is the shadow of Losh: his own sprite of this world, dyed violet.
+      const tone=i?'#2a0b52d9':null,big=i?s/69:1;
+      if(id===2)this.sprite('tanks',0,x,y,94*big,face,1,tone);
+      else if(id)this.sprite('skins',id-1,x,y,78*big,id===1?-face:face,1,tone);
+      else this.sprite('friends1',0,x,y,s,face,1,tone);
     }else this.sprite('boss'+id,i-1,x,y,s,id===2||i===1?-face:face);
   }
   mob(id,k,x,y,s,face=1,opacity=1){
@@ -141,6 +166,11 @@ class Painter{
     const danger=['doom','leap','lava','drain'].includes(type);
     if(type==='mine'){
       this.circle(0,0,16,'#1b1224',true);this.circle(0,0,13,'#ffa155',false,3);this.circle(0,0,7,sin(b.t*16)>0?'#ff243b':'#800416',true);
+    }else if(type==='turret'){
+      const pulse=r*(1+.14*sin(b.t*10));
+      this.circle(0,0,pulse,color+'33',true);this.circle(0,0,pulse,'#ff8177',false,2);
+      c.rotate(b.t*3);c.fillStyle='#1b1224';c.fillRect(-12,-12,24,24);
+      c.fillStyle=color;c.fillRect(-8,-8,16,16);c.fillStyle='#fff1bf';c.fillRect(-3,-3,6,6);
     }else{
       this.circle(0,0,r,color+'25',true);this.circle(0,0,r,danger?'#ff8177':color,false,2);
       if(danger){
@@ -175,7 +205,8 @@ class Painter{
   }
   person(b,e){
     const p=b.p,c=this.ctx,hero=e===p,x=e.x;
-    const s=hero?69:e.boss?b.id===2?116:96:e.mini?27:e.kind===1?70:b.id===2?55:49;
+    const base=hero?69:e.boss?b.id===2?116:96:e.mini?27:e.kind===1?70:b.id===2?55:49;
+    const s=e.boss?base*(1+.03*(e.tier-1)):e.elite?base*1.7:e.shade?56:e.fury?base*1.16:base;
     const bob=b.id===2?sin(b.t*15):hero?p.moving?Math.abs(sin(b.t*12))*5:sin(b.t*3)*1.3:Math.abs(sin(b.t*6+e.phase))*5;
     const y=e.y-bob-(hero?8:3);
     if(e.hidden>0)return;
@@ -189,16 +220,28 @@ class Painter{
       if(p.inv>0&&sin(b.t*44)>0)c.globalAlpha=.56;
       this.friend(b.id,0,x,y,s,p.face);
     }else{
-      if(e.flash>0)c.filter='brightness(165%)';
+      // A hit flashes the sprite by drawing it twice. A canvas filter here costs whole frames in a crowd.
+      const lit=draw=>{draw();if(e.flash>0){c.globalCompositeOperation='lighter';c.globalAlpha=.6;draw();c.globalCompositeOperation='source-over';c.globalAlpha=1}};
       if(e.boss){
         if(e.wind>0){
           const end=offset(e,e.aim,490);
           this.line(x,y,end.x,end.y,'#4eafff44',49);this.line(x,y,end.x,end.y,'#8ddaff',3);
         }
-        this.friend(b.id,e.boss,x,y,s,e.face);
-      }else if(!b.id)this.sprite('creeps',e.unit??0,x,y,s,e.face);
-      else this.mob(b.id,e.kind,x,y,s,e.face);
-      if(e.hp<e.max||e.boss){
+        lit(()=>this.friend(b.id,e.boss,x,y,s,e.face));
+        if(e.tier>1){
+          c.font='12px Russo, sans-serif';c.textAlign='center';c.lineWidth=3;c.strokeStyle='#100815';
+          c.strokeText(roman(e.tier),x,y-s*.58-5);c.fillStyle=friends[e.boss][3];c.fillText(roman(e.tier),x,y-s*.58-5);
+        }
+      }else{
+        if(e.elite||e.fury){
+          // Champions stand in a gold ring, enraged enemies in a red one.
+          c.save();c.translate(x,e.y+s*.36);c.scale(1,.44);
+          this.circle(0,0,s*.5,e.elite?'#ffb347':'#ff3046',false,e.elite?5:3);c.restore();
+        }
+        lit(()=>e.shade?this.friend(b.id,7,x,y,s,e.face):b.id?this.mob(b.id,e.kind,x,y,s,e.face):this.sprite('creeps',e.unit??0,x,y,s,e.face));
+      }
+      // In a big crowd only bosses and champions keep a health bar, otherwise the bars hide the fight.
+      if(e.boss||e.hp<e.max&&(e.elite||b.enemies.length<160)){
         c.fillStyle='#130917';c.fillRect(x-s*.4,y-s*.58,s*.8,6);
         c.fillStyle=e.boss?friends[e.boss][3]:'#f94856';c.fillRect(x-s*.4+1,y-s*.58+1,(s*.8-2)*e.hp/e.max,4);
       }
@@ -209,10 +252,12 @@ class Painter{
   }
   projectile(s,b){
     const c=this.ctx,{x,y,r,type,color}=s;
-    c.save();c.translate(x,y);c.rotate(s.a);
     if(s.hostile){
-      this.circle(0,0,14,'#ff1c2857',true);this.circle(0,0,10,'#300718',true);this.circle(0,0,8,color,true);this.circle(0,0,4,'#fff1bf',true);
-    }else if(type==='arrow'||type==='shard'){
+      const im=this.dot(color,r);
+      c.drawImage(im,Math.round(x-im.width/2),Math.round(y-im.height/2));return;
+    }
+    c.save();c.translate(x,y);c.rotate(s.a);
+    if(type==='arrow'||type==='shard'){
       const len=type==='arrow'?41:19;
       this.line(3,0,-len,0,color+'50',10);this.line(2,0,-len,0,color,4);
       for(const dir of [-1,1]){
@@ -255,10 +300,17 @@ class Painter{
       case 'spark':
         c.fillStyle=color;c.fillRect(x,y,f.size,f.size);break;
       case 'beam':
-        this.line(x,y,f.to.x,f.to.y,color,8);this.line(x,y,f.to.x,f.to.y,'#fff',3);break;
+        this.line(x,y,f.to.x,f.to.y,color,f.w||8);this.line(x,y,f.to.x,f.to.y,'#fff',3);break;
+      case 'shout':
+        c.translate(x,y);c.rotate(f.a);
+        for(let j=0;j<3;j++){
+          c.beginPath();c.arc(0,0,r*(.3+.7*q)*(1-j*.22),-f.half,f.half);
+          c.strokeStyle=j?color:'#fff';c.lineWidth=8-j*2;c.stroke();
+        }
+        break;
       case 'swing':
-        c.translate(x,y);c.rotate(f.a);c.beginPath();c.arc(0,0,r*(.75+.25*q),-1.86,1.86);c.strokeStyle='#ff163b';c.lineWidth=22;c.stroke();
-        c.lineWidth=10;c.strokeStyle=color;c.stroke();c.rotate(-1.9+3.8*q);this.line(0,0,r,0,color,12);break;
+        c.translate(x,y);c.rotate(f.a);c.beginPath();c.arc(0,0,r*(.75+.25*q),f.full?0:-1.86,f.full?TAU:1.86);c.strokeStyle='#ff163b';c.lineWidth=22;c.stroke();
+        c.lineWidth=10;c.strokeStyle=color;c.stroke();c.rotate(f.full?q*TAU:-1.9+3.8*q);this.line(0,0,r,0,color,12);break;
       case 'leap':
         this.circle(x+(f.to.x-x)*q,y+(f.to.y-y)*q-sin(q*Math.PI)*76,16,color,true);break;
     }
@@ -270,13 +322,15 @@ class Painter{
     c.imageSmoothingEnabled=false;c.save();
     c.translate(Math.round(-p.x+(rand()-.5)*shake),Math.round(-p.y+(rand()-.5)*shake));
     this.ground(b);
-    for(const z of b.areas)this.area(z,b);
-    for(const d of b.drops)this.gem(d,b.t);
-    const visible=b.enemies.filter(e=>Math.abs(e.x-p.x)<this.w/2+100&&Math.abs(e.y-p.y)<this.h/2+100);
+    // Only what is on screen gets drawn. Late in a run most of the field is far away.
+    const seen=(o,pad)=>Math.abs(o.x-p.x)<this.w/2+pad&&Math.abs(o.y-p.y)<this.h/2+pad;
+    for(const z of b.areas)if(seen(z,z.r+380))this.area(z,b);
+    for(const d of b.drops)if(seen(d,30))this.gem(d,b.t);
+    const visible=b.enemies.filter(e=>seen(e,e.wind>0?600:110));
     visible.sort((a,b)=>a.y-b.y);
     for(const e of visible)this.person(b,e);
-    if(b.id===2&&b.levels[4]){
-      const n=1+Math.floor(b.levels[4]/2);
+    if(b.allies){
+      const n=b.allies;
       for(let j=0;j<n;j++){
         const at=offset(p,b.t*1.7+j*TAU/n,72);this.mob(2,0,at.x,at.y,40,p.face);
         this.circle(at.x,at.y,22,'#9bfd48',false,2);
@@ -289,7 +343,12 @@ class Painter{
       this.circle(o.x,o.y-1,11,'#afffe4',true);
       this.circle(o.x+4,o.y-2,3,'#18363e',true);this.circle(o.x-5,o.y-2,3,'#18363e',true);
     }
-    for(const s of b.shots)this.projectile(s,b);
+    for(const beam of b.beams){
+      const end=offset(p,beam.a,beam.r);
+      this.line(p.x,p.y-10,end.x,end.y,'#ff6a5e55',15);this.line(p.x,p.y-10,end.x,end.y,'#ff6a5e',6);this.line(p.x,p.y-10,end.x,end.y,'#fff3e8',2);
+      this.circle(end.x,end.y,7,'#ffd9c9',true);
+    }
+    for(const s of b.shots)if(seen(s,60))this.projectile(s,b);
     this.person(b,p);
     for(const f of b.fx)this.effect(f,b);
     c.restore();c.fillStyle=this.shade;c.fillRect(-this.w/2,-this.h/2,this.w,this.h);

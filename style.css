@@ -285,3 +285,32 @@ kbd{font:14px Russo;background:#0f091b;padding:4px 8px;box-shadow:0 2px #644b82;
  .unit{display:block;padding:10px}.unit canvas{width:56px;display:block}.unit h3{margin-top:5px}
 }
 @media(max-width:460px){.trackrow{flex-wrap:wrap;row-gap:3px;font-size:13px}.trackrow small{font-size:11px}}
+
+/* Hour-long runs: several boss bars, weapon and talent rows, fusions. */
+#boss small{display:block;font-size:12px;color:#d9c8ea;margin-top:2px}
+#boss.many{font-size:13px}
+#boss.many>div{height:6px;margin:3px 0 6px}
+#boss.many~#notice{top:31%}
+#loadout{flex-direction:column-reverse;align-items:flex-start}
+#loadout div,.build div{display:flex;gap:6px}
+#loadout .spell.passive{font-size:clamp(20px,2.3vw,36px)}
+#loadout .perks .spell,.build .perks .spell{width:clamp(22px,2.3vw,36px)}
+#loadout .perks .spell.passive,.build .perks .spell.passive{font-size:clamp(12px,1.3vw,20px)}
+.perks .spell em{font-size:8px;padding:2px 3px;right:-4px;bottom:-4px}
+.spell.fused{border-color:#ffd76a;box-shadow:0 0 0 2px #151022,0 0 12px var(--tone),inset 0 0 0 1px #fff3b0}
+.spell .spell.mini{position:absolute;left:-6px;top:-6px;width:48%;border-width:1px;box-shadow:0 0 0 1px #151022;font-size:45%}
+.upgrade.gold{border-color:#ffd76a;background:linear-gradient(160deg,#4a3320,#1b102e 70%)}
+.upgrade em{font-style:normal;font-size:13px;line-height:1.35;color:#9fe8ff}
+.upgrade.gold em{color:#ffe7a0}
+.reroll{justify-content:center;flex-wrap:wrap;margin-top:14px}
+.reroll small{flex-basis:100%;text-align:center;color:#bcaed6;font-size:13px}
+.reroll:disabled{opacity:.45;cursor:default}
+.build{display:grid;gap:8px;justify-items:center;margin:4px 0 14px}
+.build .spell{width:46px}
+.build .spell.passive{font-size:28px}
+#panel .part{font:400 18px Russo,sans-serif;color:var(--gold);margin:22px 0 4px;text-align:left}
+@media(max-width:680px){
+ .upgrade em{grid-column:2/-1;font-size:12px}
+ #boss.many{font-size:11px}
+ .build .spell{width:36px}.build .spell.passive{font-size:22px}
+}

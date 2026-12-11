@@ -3,13 +3,30 @@ const menu=$('#menu'),game=$('#game'),panel=$('#panel'),cover=$('#cover'),render
 let battle=null,view='',stack=[],focusBack,toastTimer,choices=[],touch=null,activeKeys=new Set(),lastUI=0;
 const button=(a,label,css='secondary')=>'<button class="'+css+'" data-action="'+a+'">'+label+'</button>';
 const picture=i=>i===4?'background-image:url('+asset('assets/art/eclipse.webp')+');background-size:cover;background-position:center':'background-image:url('+asset('assets/art/worlds.webp')+');background-size:200% 200%;background-position:'+(i%2)*100+'% '+Math.floor(i/2)*100+'%';
-function spell(world,i,l){
-  if(i>=5)return '<i class="spell passive" style="--tone:'+passives[i-5][2]+'">'+['♥','»','✦','✹','+'][i-5]+'</i>';
-  const col=world===4?i%3*50:i*25,row=world===4?Math.floor(i/3)*100:world*100/3;
-  return '<i class="spell '+(world===4?'dark':'')+'" style="--tone:'+worlds[world].skills[i][2]+';background-position:'+col+'% '+row+'%">'+(l?'<em>'+l+'</em>':'')+'</i>';
+// Class, style and glyph of one weapon icon. World skills come from the atlases, Losh's own weapons are glyphs.
+function art(key){
+  if(key>=25)return ['passive','--tone:'+gear[key-25][2],gear[key-25][3]];
+  const world=Math.floor(key/5),i=key%5,col=world===4?i%3*50:i*25,row=world===4?Math.floor(i/3)*100:world*100/3;
+  return [world===4?'dark':'','--tone:'+worlds[world].skills[i][2]+';background-position:'+col+'% '+row+'%',''];
+}
+// d is what Battle.describe returns: a glyph with a color, a weapon key, or two keys of a fusion.
+function spell(d,l){
+  const label=l?'<em>'+l+'</em>':'';
+  if(d.glyph)return '<i class="spell passive" style="--tone:'+d.color+'">'+d.glyph+label+'</i>';
+  const [css,style,glyph]=art(d.key);
+  let inner=glyph;
+  if(d.key2!==undefined){const [css2,style2,glyph2]=art(d.key2);inner+='<i class="spell mini '+css2+'" style="'+style2+'">'+glyph2+'</i>'}
+  return '<i class="spell '+css+(d.gold?' fused':'')+'" style="'+style+(d.gold?';--tone:'+d.color:'')+'">'+inner+label+'</i>';
+}
+const fusedIcon=i=>({key:fusions[i][0],key2:fusions[i][1],gold:true,color:fusions[i][4]});
+function build(b){
+  return '<div class="arms">'+b.arms.map(w=>w.fuse!==undefined?spell(fusedIcon(w.fuse),'★'+w.l):spell({key:w.key},w.l)).join('')+
+    '</div><div class="perks">'+b.perks.map((l,i)=>l?spell({glyph:passives[i][3],color:passives[i][2]},l):'').join('')+'</div>';
 }
 let codexMap=0;
 function portrait(id,i){
+  // The shadow of Losh wears his own portrait, darkened.
+  if(i===7)return portrait(id,0)+';filter:brightness(.55) sepia(1) hue-rotate(215deg) saturate(4)';
   const file=i?'boss'+id:id===2?'tanks':id?'skins':'friends1';
   const n=i?i-1:id===2?0:Math.max(id-1,0);
   const cols=i?3:2;
@@ -49,32 +66,36 @@ function receive(type,data){
   if(type==='sound')return radio.sound(data);
   if(type==='upgrade'){choices=data;show('upgrade');return}
   const b=battle,rec=prefs.records[b.id]||{best:0,wins:0,runs:0,kills:0};
-  rec.runs++;rec.wins+=data?1:0;rec.best=Math.max(b.score,rec.best);rec.kills=Math.max(rec.kills,b.kills);
+  rec.runs++;rec.wins+=data?1:0;rec.best=Math.max(b.score,rec.best);rec.kills=Math.max(rec.kills,b.kills);rec.time=Math.max(rec.time||0,Math.floor(b.t));
   prefs.records[b.id]=rec;save();radio.sound(data?'win':'lose');show('end');
 }
 function refreshHUD(){
   if(!battle)return;
-  const b=battle,p=b.p,boss=b.boss;
+  const b=battle,p=b.p,list=b.bosses,shown=list.slice(0,3),box=$('#boss');
   $('#level').textContent='УР. '+p.level;
   $('.hp div').style.width=100*p.hp/p.max+'%';$('#health').textContent=Math.ceil(p.hp)+' / '+p.max;
   $('.xp div').style.width=Math.min(p.xp/p.need*100,100)+'%';
-  $('#clock').innerHTML=timeStr(b.t)+'<small>'+(b.t<goal?'Цель 03:00  ·  ':'Добей боссов  ·  ')+'Боссы '+b.defeated+'/6</small>';
+  $('#clock').innerHTML=timeStr(b.t)+'<small>Цель 60:00  ·  Боссов: '+b.defeated+'</small>';
   $('#kills span').textContent=b.kills;
-  $('#boss').hidden=!boss;
-  if(boss){
-    $('#boss span').textContent=bossName(b.id,boss.boss);
-    $('#boss b').style.width=100*boss.hp/boss.max+'%';
+  // Up to three boss bars. The rows are rebuilt only when the line-up changes.
+  const lineup=shown.map(e=>e.boss+'.'+e.tier).join()+'/'+list.length;
+  box.hidden=!list.length;
+  if(box.dataset.key!==lineup){
+    box.dataset.key=lineup;box.classList.toggle('many',list.length>1);
+    box.innerHTML=shown.map(e=>'<span>'+bossName(b.id,e.boss)+(e.tier>1?' '+roman(e.tier):'')+'</span><div><b></b></div>').join('')+
+      (list.length>3?'<small>и ещё '+(list.length-3)+'</small>':'');
   }
+  box.querySelectorAll('b').forEach((el,i)=>el.style.width=100*Math.max(0,shown[i].hp)/shown[i].max+'%');
   $('#notice').textContent=b.t<b.until?b.banner:'';
-  const loadout=$('#loadout'),signature=b.id+'-'+b.levels.join('');
+  const loadout=$('#loadout'),signature=JSON.stringify([b.arms.map(w=>[w.key,w.fuse,w.l]),b.perks]);
   if(loadout.dataset.key!==signature){
-    loadout.innerHTML=b.levels.slice(0,5).map((l,i)=>l?spell(b.id,i,l):'').join('');
+    loadout.innerHTML=build(b);
     loadout.dataset.key=signature;
   }
   $('#dash').disabled=p.cd>0;
   $('#dash span').textContent=p.cd>0?p.cd.toFixed(1):matchMedia('(pointer:coarse)').matches?'Рывок':'Пробел';
 }
-const headings={guide:'Как играть',records:'Рекорды',settings:'Настройки',pause:'Пауза',codex:'Герои',tracks:'Музыка',upgrade:'Новый уровень',skills:'Способности',creeps:'Крипы и нейтралы'};
+const headings={guide:'Как играть',records:'Рекорды',settings:'Настройки',pause:'Пауза',codex:'Герои',tracks:'Музыка',upgrade:'Новый уровень',skills:'Оружие и слияния',creeps:'Крипы и нейтралы'};
 function show(which,back=false){
   clearInput();
   if(!view)focusBack=document.activeElement;
@@ -86,11 +107,20 @@ function show(which,back=false){
   const toggle=(name,text)=>'<label class="row">'+text+'<input type="checkbox" data-pref="'+name+'" '+(prefs[name]?'checked':'')+'></label>';
   switch(which){
     case 'guide':
-      html='<div class="helptext"><p>Продержись три минуты и победи шестерых боссов. Если кто-то из них уцелел, бой продолжится.</p><p><kbd>WASD</kbd> или <kbd>↑ ← ↓ →</kbd> — движение. На телефоне веди пальцем по арене.</p><p><kbd>Пробел</kbd> — рывок сквозь толпу. Во время рывка Лощ неуязвим.</p><p>Лощ атакует сам. Собирай голубые кристаллы и выбирай улучшение мышью или клавишами <kbd>1–3</kbd>. Сердца лечат.</p><p><kbd>Esc</kbd> — пауза. <kbd>M</kbd> — плеер. Клавиши <kbd>[</kbd> и <kbd>]</kbd> меняют трек без паузы.</p></div><p class="rule">'+map.name+'. '+map.rule+'</p>'+button('skills','Способности этого мира');
+      html='<div class="helptext"><p>Продержись как можно дольше. Забег идёт до 60 минут: кто дожил до конца часа, тот победил. С каждой минутой врагов больше, они крепче и бьют больнее. Боссы приходят по одному, потом группами, а на 57-й минуте являются все сразу.</p><p><kbd>WASD</kbd> или <kbd>↑ ← ↓ →</kbd> — движение. На телефоне веди пальцем по арене.</p><p><kbd>Пробел</kbd> — рывок сквозь толпу. Во время рывка Лощ неуязвим.</p><p>Лощ атакует сам. Собирай голубые кристаллы и выбирай улучшение мышью или клавишами <kbd>1–3</kbd>. Клавиша <kbd>R</kbd> меняет варианты. Сердца лечат.</p><p>У Лоща шесть ячеек оружия и пять ячеек талантов. Два оружия 8 уровня сливаются в одно: слияние освобождает ячейку и растёт без предела.</p><p><kbd>Esc</kbd> — пауза. <kbd>M</kbd> — плеер. Клавиши <kbd>[</kbd> и <kbd>]</kbd> меняют трек без паузы.</p></div><p class="rule">'+map.name+'. '+map.rule+'</p>'+button('skills','Оружие и слияния этого мира');
       break;
     case 'skills':
-      html='<p class="sub">'+map.name+'</p>'+map.skills.map(([n,d],i)=>'<div class="entry">'+spell(id,i)+'<div><b>'+n+'</b>'+(!id?'<small>'+abilityOwners[i]+'</small>':'')+'<p>'+d+'</p></div></div>').join('');
+    {
+      const kit=[0,1,2,3,4].map(i=>id*5+i).concat(25,26,27,28);
+      const entry=(icon,name,note,text)=>'<div class="entry">'+icon+'<div><b>'+name+'</b>'+(note?'<small>'+note+'</small>':'')+'<p>'+text+'</p></div></div>';
+      html='<p class="sub">'+map.name+'</p>'+
+        kit.map(key=>entry(spell({key}),skillInfo(key)[0],key<5?abilityOwners[key]:key>=25?'Личное оружие Лоща':'',skillInfo(key)[1])).join('')+
+        '<h3 class="part">Слияния</h3><p class="rule">Доведи оба оружия до 8 уровня. При следующем повышении появится слияние: оно объединяет их в одно, освобождает ячейку и растёт без предела.</p>'+
+        fusions.map((f,i)=>kit.includes(f[0])?entry(spell(fusedIcon(i)),f[2],skillInfo(f[0])[0]+' + '+skillInfo(f[1])[0],f[3]):'').join('')+
+        '<h3 class="part">Таланты</h3><p class="rule">Талантов восемь, ячеек пять. Каждый растёт до 5 уровня.</p>'+
+        passives.map(([n,d,c,g])=>entry(spell({glyph:g,color:c}),n,'',d)).join('');
       break;
+    }
     case 'codex':
       if(!back)codexMap=id;
       html=roster(codexMap)+(!codexMap?button('creeps','Крипы и нейтралы','secondary army'):'' );
@@ -103,10 +133,10 @@ function show(which,back=false){
     case 'records':
       html=worlds.map((w,i)=>{
         const r=prefs.records[i];
-        return '<div class="row record"><i style="'+picture(i)+'"></i><div>'+w.name+'<span>'+(r?'Побед '+r.wins+' из '+r.runs+' · Макс. убийств '+r.kills:'Нет забегов')+'</span></div><span>'+(r?r.best+' очк.':'—')+'</span></div>';
-      }).join('')+'<p>За врага дают 10 очков, за босса ещё 500, за секунду выживания 2 и за победу 2000.</p>';break;
+        return '<div class="row record"><i style="'+picture(i)+'"></i><div>'+w.name+'<span>'+(r?(r.time?'Лучшее время '+timeStr(r.time)+' · ':'')+'Побед '+r.wins+' из '+r.runs+' · Макс. убийств '+r.kills:'Нет забегов')+'</span></div><span>'+(r?r.best+' очк.':'—')+'</span></div>';
+      }).join('')+'<p>За врага дают 10 очков, за босса ещё 500, за секунду выживания 5 и за целый час 50 000.</p>';break;
     case 'pause':
-      html='<p class="sub">'+map.name+' • '+timeStr(b.t)+'</p>'+button('close','Продолжить','primary')+button('guide','Как играть')+button('settings','Настройки')+button('tracks','Музыка')+button('menu','Выйти в меню');
+      html='<p class="sub">'+map.name+' • '+timeStr(b.t)+'</p>'+'<div class="build">'+build(b)+'</div>'+button('close','Продолжить','primary')+button('skills','Оружие и слияния')+button('guide','Как играть')+button('settings','Настройки')+button('tracks','Музыка')+button('menu','Выйти в меню');
       break;
     case 'tracks':
       html='<p class="sub">'+setNames[0]+'</p>'+radio.names.map((t,i)=>'<button class="trackrow" data-mix="'+i+'"><b>0'+(i+1)+'</b>'+t+'<small>'+(i===5?'1× · ':i===6?'1,125× · ':'')+radio.bpm[i]+' BPM</small></button>').join('')+
@@ -114,13 +144,13 @@ function show(which,back=false){
         $('.soundtrack .transport').outerHTML+slider('music','Громкость');
       break;
     case 'upgrade':
-      html='<p class="sub">Лощ • Уровень '+b.p.level+' • Выбери усиление</p><div class="choices">'+choices.map((i,j)=>{
-        const [n,d]=b.definition[i],l=b.levels[i]||0;
-        return '<button class="upgrade" data-choice="'+j+'">'+spell(id,i)+'<strong>'+n+'</strong><small>'+(!id&&i<5?abilityOwners[i]+' · ':'')+(i===9?'Лечение':l?'Ур. '+(l+1):i<5?'Новое':'Бонус')+'</small><p>'+d+'</p></button>';
-      }).join('')+'</div>';break;
+      html='<p class="sub">Лощ • Уровень '+b.p.level+' • Оружие '+b.arms.length+'/'+slots+' • Таланты '+b.perks.filter(Boolean).length+'/'+talents+'</p><div class="choices">'+choices.map((o,j)=>{
+        const d=b.describe(o);
+        return '<button class="upgrade'+(d.gold?' gold':'')+'" data-choice="'+j+'">'+spell(d)+'<strong>'+d.name+'</strong><small>'+d.tag+'</small><p>'+d.desc+'</p>'+(d.hint?'<em>'+d.hint+'</em>':'')+'</button>';
+      }).join('')+'</div><button class="secondary reroll" data-action="reroll"'+(b.rerolls?'':' disabled')+'>Другие варианты <kbd>R</kbd><small>Осталось: '+b.rerolls+'. За каждого босса +1.</small></button>';break;
     case 'end':
-      title=b.won?'Победа!':'Лощ пал';
-      html='<p class="sub">'+map.name+' • Уровень '+b.p.level+'</p><div class="summary">'+[['Время',timeStr(b.t)],['Убийства',b.kills],['Боссы',b.defeated+'/6'],['Очки',b.score]].map(([k,v])=>'<div>'+k+'<b>'+v+'</b></div>').join('')+'</div>'+button('start','Ещё раз','primary')+button('menu','Выбрать мир');
+      title=b.won?'Час выстоян!':'Лощ пал';
+      html='<p class="sub">'+map.name+' • Уровень '+b.p.level+'</p><div class="summary">'+[['Время',timeStr(b.t)],['Убийства',b.kills],['Боссы',b.defeated],['Очки',b.score]].map(([k,v])=>'<div>'+k+'<b>'+v+'</b></div>').join('')+'</div><div class="build">'+build(b)+'</div>'+button('start','Ещё раз','primary')+button('menu','Выбрать мир');
       break;
   }
   panel.classList.toggle('codex',which==='codex');
@@ -168,6 +198,11 @@ function action(a){
       show('codex',true);break;
     case 'full':full();break;
     case 'dash':if(battle&&!view)battle.dash(...movement());break;
+    case 'reroll':{
+      const next=battle&&view==='upgrade'&&battle.reroll();
+      if(next){choices=next;show('upgrade',true)}
+      break;
+    }
     default:show(a);
   }
 }
@@ -202,6 +237,7 @@ document.addEventListener('keydown',ev=>{
   if(view&&k!=='Escape'&&k!=='KeyM'){
     if(view==='codex'&&(k==='ArrowRight'||k==='ArrowLeft'))action(k==='ArrowLeft'?'prevWorld':'nextWorld');
     if(view==='upgrade'&&!ev.repeat&&/^Digit[123]$/.test(k))pick(+k.slice(-1)-1);
+    if(view==='upgrade'&&!ev.repeat&&k==='KeyR')action('reroll');
     return;
   }
   if(['ArrowRight','ArrowLeft','ArrowUp','ArrowDown','Space'].includes(k))ev.preventDefault();
