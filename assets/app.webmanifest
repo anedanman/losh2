@@ -1,0 +1,19 @@
+{
+ "name": "ЛОЩ^ЛОЩ",
+ "short_name": "ЛОЩ^ЛОЩ",
+ "description": "Ночь в Дмитрове, шестеро друзей и рывок в такт",
+ "lang": "ru",
+ "start_url": "../",
+ "scope": "../",
+ "display": "fullscreen",
+ "background_color": "#07040d",
+ "theme_color": "#07040d",
+ "icons": [
+  {
+   "src": "icon.png",
+   "sizes": "256x256",
+   "type": "image/png",
+   "purpose": "any"
+  }
+ ]
+}
